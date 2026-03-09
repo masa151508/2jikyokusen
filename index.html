@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>高校数学C：2次曲線シミュレーター（軌跡描画）</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            background-color: #f8fafc;
+            touch-action: none;
+        }
+        .canvas-container {
+            position: relative;
+            background-color: white;
+            border-radius: 8px;
+            box-shadow: inset 0 2px 4px 0 rgba(0, 0, 0, 0.06);
+            overflow: hidden;
+        }
+        canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            cursor: crosshair;
+        }
+        #uiCanvas {
+            pointer-events: auto;
+        }
+        #locusCanvas {
+            pointer-events: none;
+        }
+        .control-panel {
+            max-height: 85vh;
+            overflow-y: auto;
+        }
+    </style>
+</head>
+<body class="p-4 md:p-8">
+    <div class="max-w-6xl mx-auto">
+        <header class="mb-6">
+            <h1 class="text-3xl font-bold text-slate-800">2次曲線シミュレーター <span class="text-blue-500 text-xl">軌跡描画</span></h1>
+            <p class="text-slate-600">点 P を動かすと、曲線上の跡だけがキャンバスに刻まれます</p>
+        </header>
+
+        <div class="grid grid-cols-1 lg:grid-cols-4 gap-6">
+            <div class="lg:col-span-1 space-y-6 control-panel bg-white p-6 rounded-xl shadow-sm border border-slate-200">
+                <div>
+                    <label class="block text-sm font-semibold text-slate-700 mb-2">曲線の種類</label>
+                    <div class="flex gap-2">
+                        <button id="btnEllipse" class="flex-1 py-2 px-4 rounded-lg bg-blue-600 text-white font-medium hover:bg-blue-700 transition">楕円</button>
+                        <button id="btnHyperbola" class="flex-1 py-2 px-4 rounded-lg bg-slate-200 text-slate-700 font-medium hover:bg-slate-300 transition">双曲線</button>
+                    </div>
+                </div>
+
+                <div class="space-y-4 border-t pt-4">
+                    <h3 class="font-bold text-slate-800 border-b pb-1">軌跡の操作</h3>
+                    <button id="btnClearLocus" class="w-full py-2 px-4 rounded-lg bg-rose-500 text-white font-medium hover:bg-rose-600 transition flex items-center justify-center gap-2">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 16 16"><path d="M8 3a5 5 0 1 0 4.546 2.914.5.5 0 0 1 .908-.417A6 6 0 1 1 8 2z"/><path d="M8 4.466V.534a.25.25 0 0 1 .41-.192l2.36 1.966c.12.1.12.284 0 .384L8.41 4.658A.25.25 0 0 1 8 4.466z"/></svg>
+                        軌跡を消去
+                    </button>
+                    <label class="flex items-center gap-2 text-sm text-slate-600">
+                        <input type="checkbox" id="autoClear" checked> 設定変更時に自動消去
+                    </label>
+                </div>
+
+                <div class="space-y-4 border-t pt-4">
+                    <h3 class="font-bold text-slate-800 border-b pb-1">パラメータ設定</h3>
+                    <div>
+                        <div class="flex justify-between text-sm mb-1">
+                            <span id="labelA">a (実軸/長軸)</span>
+                            <span id="valA" class="font-mono font-bold text-blue-600">4.0</span>
+                        </div>
+                        <input type="range" id="rangeA" min="1" max="8" step="0.1" value="4" class="w-full h-2 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-blue-600">
+                    </div>
+                    <div>
+                        <div class="flex justify-between text-sm mb-1">
+                            <span id="labelB">b (虚軸/短軸)</span>
+                            <span id="valB" class="font-mono font-bold text-blue-600">3.0</span>
+                        </div>
+                        <input type="range" id="rangeB" min="1" max="8" step="0.1" value="3" class="w-full h-2 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-blue-600">
+                    </div>
+                </div>
+
+                <div id="formula" class="p-4 bg-blue-50 text-blue-900 rounded-lg border border-blue-100 text-center font-serif text-lg"></div>
+                
+                <div class="text-xs text-slate-500 leading-relaxed bg-slate-50 p-3 rounded-lg border border-slate-100">
+                    <p id="definitionText">楕円：2定点からの距離の和が一定な点の集合</p>
+                </div>
+            </div>
+
+            <div class="lg:col-span-3 relative">
+                <div id="container" class="canvas-container w-full h-[600px] border border-slate-300">
+                    <canvas id="bgCanvas"></canvas>
+                    <canvas id="locusCanvas"></canvas>
+                    <canvas id="uiCanvas"></canvas>
+                </div>
+                <div class="absolute top-4 left-4 flex gap-2 pointer-events-none">
+                    <div id="statusIndicator" class="bg-black/60 text-white px-3 py-1 rounded-full text-xs backdrop-blur">
+                        曲線上にマウスを近づけて描画
+                    </div>
+                </div>
+                <div class="absolute top-4 right-4 flex flex-col gap-2">
+                    <label class="flex items-center gap-2 text-sm bg-white/90 backdrop-blur p-2 rounded border border-slate-200 shadow-sm">
+                        <input type="checkbox" id="showGuide" checked> 焦点との補助線を表示
+                    </label>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const bgCanvas = document.getElementById('bgCanvas');
+        const locusCanvas = document.getElementById('locusCanvas');
+        const uiCanvas = document.getElementById('uiCanvas');
+        
+        const bgCtx = bgCanvas.getContext('2d');
+        const locusCtx = locusCanvas.getContext('2d');
+        const uiCtx = uiCanvas.getContext('2d');
+        
+        const rangeA = document.getElementById('rangeA');
+        const rangeB = document.getElementById('rangeB');
+        const valA = document.getElementById('valA');
+        const valB = document.getElementById('valB');
+        const formulaDiv = document.getElementById('formula');
+        const defText = document.getElementById('definitionText');
+        const showGuide = document.getElementById('showGuide');
+        const autoClear = document.getElementById('autoClear');
+        const btnClearLocus = document.getElementById('btnClearLocus');
+        const btnEllipse = document.getElementById('btnEllipse');
+        const btnHyperbola = document.getElementById('btnHyperbola');
+
+        let mode = 'ellipse'; 
+        let a = 4.0;
+        let b = 3.0;
+        let c = 0;
+        let mouseX = 0;
+        let mouseY = 0;
+        let lastP = null;
+
+        const SCALE = 45; 
+
+        function init() {
+            resize();
+            updateValues();
+            drawBackground();
+            drawUI();
+            
+            window.addEventListener('resize', resize);
+            
+            const handleParamChange = () => {
+                if (autoClear.checked) clearLocus();
+                updateValues();
+                drawBackground();
+                drawUI();
+            };
+
+            rangeA.addEventListener('input', (e) => { a = parseFloat(e.target.value); handleParamChange(); });
+            rangeB.addEventListener('input', (e) => { b = parseFloat(e.target.value); handleParamChange(); });
+            
+            btnEllipse.addEventListener('click', () => setMode('ellipse'));
+            btnHyperbola.addEventListener('click', () => setMode('hyperbola'));
+            showGuide.addEventListener('change', drawUI);
+            btnClearLocus.addEventListener('click', clearLocus);
+
+            const handleMove = (clientX, clientY) => {
+                const rect = uiCanvas.getBoundingClientRect();
+                mouseX = (clientX - rect.left - uiCanvas.width / 2) / SCALE;
+                mouseY = (uiCanvas.height / 2 - (clientY - rect.top)) / SCALE;
+                updateAndDrawLocus();
+                drawUI();
+            };
+
+            uiCanvas.addEventListener('mousemove', (e) => handleMove(e.clientX, e.clientY));
+            uiCanvas.addEventListener('touchmove', (e) => {
+                e.preventDefault();
+                const touch = e.touches[0];
+                handleMove(touch.clientX, touch.clientY);
+            }, { passive: false });
+            
+            uiCanvas.addEventListener('mouseleave', () => { lastP = null; });
+            uiCanvas.addEventListener('mouseenter', () => { lastP = null; });
+        }
+
+        function setMode(newMode) {
+            if (mode !== newMode) {
+                mode = newMode;
+                clearLocus();
+                if (mode === 'ellipse') {
+                    btnEllipse.className = "flex-1 py-2 px-4 rounded-lg bg-blue-600 text-white font-medium hover:bg-blue-700 transition";
+                    btnHyperbola.className = "flex-1 py-2 px-4 rounded-lg bg-slate-200 text-slate-700 font-medium hover:bg-slate-300 transition";
+                    defText.innerText = "楕円：2定点からの距離の和が 2a で一定な点の集合";
+                } else {
+                    btnHyperbola.className = "flex-1 py-2 px-4 rounded-lg bg-blue-600 text-white font-medium hover:bg-blue-700 transition";
+                    btnEllipse.className = "flex-1 py-2 px-4 rounded-lg bg-slate-200 text-slate-700 font-medium hover:bg-slate-300 transition";
+                    defText.innerText = "双曲線：2定点からの距離の差が 2a で一定な点の集合";
+                }
+                updateValues();
+                drawBackground();
+                drawUI();
+            }
+        }
+
+        function resize() {
+            const container = document.getElementById('container');
+            const w = container.clientWidth;
+            const h = container.clientHeight;
+            
+            [bgCanvas, locusCanvas, uiCanvas].forEach(canv => {
+                canv.width = w;
+                canv.height = h;
+            });
+            
+            drawBackground();
+            drawUI();
+        }
+
+        function clearLocus() {
+            locusCtx.clearRect(0, 0, locusCanvas.width, locusCanvas.height);
+            lastP = null;
+        }
+
+        function updateValues() {
+            valA.innerText = a.toFixed(1);
+            valB.innerText = b.toFixed(1);
+
+            if (mode === 'ellipse') {
+                c = Math.sqrt(Math.abs(a*a - b*b));
+                formulaDiv.innerHTML = `\\(\\frac{x^2}{${(a*a).toFixed(1)}} + \\frac{y^2}{${(b*b).toFixed(1)}} = 1\\)`;
+            } else {
+                c = Math.sqrt(a*a + b*b);
+                formulaDiv.innerHTML = `\\(\\frac{x^2}{${(a*a).toFixed(1)}} - \\frac{y^2}{${(b*b).toFixed(1)}} = 1\\)`;
+            }
+        }
+
+        // 曲線上の最近接点を計算
+        function getCurvePoint(mx, my) {
+            let px, py;
+            if (mode === 'ellipse') {
+                const angle = Math.atan2(my * a, mx * b);
+                px = a * Math.cos(angle);
+                py = b * Math.sin(angle);
+            } else {
+                const side = mx >= 0 ? 1 : -1;
+                const angle = Math.asinh(my / b);
+                px = side * a * Math.cosh(angle);
+                py = b * Math.sinh(angle);
+            }
+            return { x: px, y: py };
+        }
+
+        function updateAndDrawLocus() {
+            const centerX = locusCanvas.width / 2;
+            const centerY = locusCanvas.height / 2;
+            
+            const currentP = getCurvePoint(mouseX, mouseY);
+
+            if (lastP) {
+                // マウス位置が点Pから遠すぎる場合は、カーソルが曲線から離れているとみなし、
+                // 移動時の不自然な直線を防ぐために「曲線上の移動」のみを描画する
+                const distToCursor = Math.hypot(mouseX - currentP.x, mouseY - currentP.y);
+                const stepDist = Math.hypot(currentP.x - lastP.x, currentP.y - lastP.y);
+                
+                // 1. マウスが曲線に近いときのみ描画（遠くからのジャンプを抑制）
+                // 2. 点Pの移動距離が一定以下（双曲線の枝移動などを抑制）
+                if (distToCursor < 1.5 && stepDist < 1.0) {
+                    locusCtx.strokeStyle = mode === 'ellipse' ? '#2563eb' : '#dc2626';
+                    locusCtx.lineWidth = 4;
+                    locusCtx.lineCap = 'round';
+                    locusCtx.lineJoin = 'round';
+                    locusCtx.beginPath();
+                    locusCtx.moveTo(centerX + lastP.x * SCALE, centerY - lastP.y * SCALE);
+                    locusCtx.lineTo(centerX + currentP.x * SCALE, centerY - currentP.y * SCALE);
+                    locusCtx.stroke();
+                }
+            }
+            lastP = currentP;
+        }
+
+        function drawBackground() {
+            bgCtx.clearRect(0, 0, bgCanvas.width, bgCanvas.height);
+            const centerX = bgCanvas.width / 2;
+            const centerY = bgCanvas.height / 2;
+
+            bgCtx.strokeStyle = '#f1f5f9';
+            bgCtx.lineWidth = 1;
+            for (let x = centerX % SCALE; x < bgCanvas.width; x += SCALE) {
+                bgCtx.beginPath(); bgCtx.moveTo(x, 0); bgCtx.lineTo(x, bgCanvas.height); bgCtx.stroke();
+            }
+            for (let y = centerY % SCALE; y < bgCanvas.height; y += SCALE) {
+                bgCtx.beginPath(); bgCtx.moveTo(0, y); bgCtx.lineTo(bgCanvas.width, y); bgCtx.stroke();
+            }
+
+            bgCtx.strokeStyle = '#e2e8f0';
+            bgCtx.lineWidth = 1.5;
+            bgCtx.beginPath();
+            bgCtx.moveTo(0, centerY); bgCtx.lineTo(bgCanvas.width, centerY);
+            bgCtx.moveTo(centerX, 0); bgCtx.lineTo(centerX, bgCanvas.height);
+            bgCtx.stroke();
+
+            const focusX = (mode === 'ellipse' && b > a) ? 0 : c;
+            const focusY = (mode === 'ellipse' && b > a) ? c : 0;
+
+            const drawFocus = (fx, fy, label) => {
+                bgCtx.fillStyle = '#94a3b8';
+                bgCtx.beginPath();
+                bgCtx.arc(centerX + fx * SCALE, centerY - fy * SCALE, 5, 0, Math.PI * 2);
+                bgCtx.fill();
+                bgCtx.font = 'bold 12px sans-serif';
+                bgCtx.fillText(label, centerX + fx * SCALE + 8, centerY - fy * SCALE - 8);
+            };
+
+            if (mode === 'ellipse' && b > a) {
+                drawFocus(0, c, 'F(0, c)');
+                drawFocus(0, -c, "F'");
+            } else {
+                drawFocus(c, 0, 'F(c, 0)');
+                drawFocus(-c, 0, "F'");
+            }
+        }
+
+        function drawUI() {
+            uiCtx.clearRect(0, 0, uiCanvas.width, uiCanvas.height);
+            const centerX = uiCanvas.width / 2;
+            const centerY = uiCanvas.height / 2;
+
+            const p = getCurvePoint(mouseX, mouseY);
+
+            if (showGuide.checked) {
+                const focalX = (mode === 'ellipse' && b > a) ? 0 : c;
+                const focalY = (mode === 'ellipse' && b > a) ? c : 0;
+
+                const d1 = Math.sqrt(Math.pow(p.x - focalX, 2) + Math.pow(p.y - focalY, 2));
+                const d2 = Math.sqrt(Math.pow(p.x + focalX, 2) + Math.pow(p.y + focalY, 2));
+
+                uiCtx.strokeStyle = '#94a3b8';
+                uiCtx.lineWidth = 1;
+                uiCtx.setLineDash([4, 4]);
+                uiCtx.beginPath();
+                uiCtx.moveTo(centerX + focalX * SCALE, centerY - focalY * SCALE);
+                uiCtx.lineTo(centerX + p.x * SCALE, centerY - p.y * SCALE);
+                uiCtx.lineTo(centerX - focalX * SCALE, centerY + focalY * SCALE);
+                uiCtx.stroke();
+                uiCtx.setLineDash([]);
+
+                uiCtx.fillStyle = '#1e293b';
+                uiCtx.font = 'bold 16px sans-serif';
+                const label = mode === 'ellipse' ? 'PF + PF\'' : '|PF - PF\'|';
+                const result = mode === 'ellipse' ? (d1 + d2).toFixed(2) : Math.abs(d1 - d2).toFixed(2);
+                uiCtx.fillText(`${label} = ${result} (2a = ${(2*a).toFixed(2)})`, 20, 40);
+            }
+
+            uiCtx.fillStyle = mode === 'ellipse' ? '#2563eb' : '#dc2626';
+            uiCtx.beginPath();
+            uiCtx.arc(centerX + p.x * SCALE, centerY - p.y * SCALE, 8, 0, Math.PI * 2);
+            uiCtx.fill();
+            uiCtx.strokeStyle = 'white';
+            uiCtx.lineWidth = 2;
+            uiCtx.stroke();
+        }
+
+        Math.cosh = Math.cosh || function(x) { return (Math.exp(x) + Math.exp(-x)) / 2; };
+        Math.sinh = Math.sinh || function(x) { return (Math.exp(x) - Math.exp(-x)) / 2; };
+        Math.asinh = Math.asinh || function(x) { return Math.log(x + Math.sqrt(x * x + 1)); };
+
+        init();
+    </script>
+</body>
+</html>
